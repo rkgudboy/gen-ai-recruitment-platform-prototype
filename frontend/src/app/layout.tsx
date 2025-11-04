@@ -5,7 +5,7 @@ import './globals.css'
 const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
-  title: 'AI Job Apply - Careerflow.ai',
+  title: 'Gen AI Recruitment Assistant',
   description: 'AI-powered job application assistant',
 }
 
@@ -29,7 +29,7 @@ export default function RootLayout({
         </main>
         <footer className="bg-white border-t py-6 mt-12">
           <div className="container text-center text-gray-600 text-sm">
-            Powered by Careerflow.ai
+            Gen AI Recruitment Assistant
           </div>
         </footer>
       </body>

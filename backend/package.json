@@ -1,7 +1,7 @@
 {
-  "name": "ai-apply-backend",
+  "name": "gen-ai-recruitment-platform-prototype-backend",
   "version": "1.0.0",
-  "description": "AI Job Application Backend API",
+  "description": "Gen AI Recruitment Platform Prototype Backend API",
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",

@@ -4,7 +4,7 @@ services:
   # MongoDB Database
   mongodb:
     image: mongo:7.0
-    container_name: ai-apply-mongodb
+    container_name: gen-ai-recruitment-platform-prototype-mongodb
     ports:
       - "27017:27017"
     volumes:
@@ -24,7 +24,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile.dev
-    container_name: ai-apply-backend
+    container_name: gen-ai-recruitment-platform-prototype-backend
     ports:
       - "3001:3001"
     volumes:
@@ -49,7 +49,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile.dev
-    container_name: ai-apply-frontend
+    container_name: gen-ai-recruitment-platform-prototype-frontend
     ports:
       - "3000:3000"
     volumes:
