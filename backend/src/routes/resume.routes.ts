@@ -1,10 +1,12 @@
 import { FastifyInstance } from 'fastify';
 import fileService from '../services/file.service';
-import openaiService from '../services/openai.service';
+import openaiService, { OpenAIError } from '../services/openai.service';
 import UserProfile from '../models/UserProfile';
 import ResumeHistory from '../models/ResumeHistory';
+import JobMatchCache from '../models/JobMatchCache';
 import { userProfileResponseSchema } from '../schemas/userProfile.schema';
 import { resumeHistoryListResponseSchema, resumeHistoryResponseSchema } from '../schemas/resumeHistory.schema';
+import { isValidEmail, isValidFileSize, isValidFileExtension } from '../utils/validation';
 
 export default async function resumeRoutes(fastify: FastifyInstance) {
   // Upload and parse resume
@@ -57,11 +59,39 @@ export default async function resumeRoutes(fastify: FastifyInstance) {
       const buffer = await data.toBuffer();
       const filename = data.filename;
 
+      // Validate file extension
+      if (!isValidFileExtension(filename)) {
+        return reply.code(400).send({
+          error: 'Invalid file type. Only PDF, DOC, DOCX, and TXT files are supported.'
+        });
+      }
+
+      // Validate file size (10MB limit)
+      if (!isValidFileSize(buffer.length, 10)) {
+        return reply.code(400).send({
+          error: 'File size exceeds 10MB limit'
+        });
+      }
+
       // Extract text from file
       const resumeText = await fileService.extractTextFromFile(buffer, filename);
 
+      // Validate that extracted text is not empty
+      if (!resumeText || resumeText.trim().length === 0) {
+        return reply.code(400).send({
+          error: 'Failed to extract text from resume. Please ensure the file contains readable content.'
+        });
+      }
+
       // Parse with OpenAI
       const profile = await openaiService.parseResume(resumeText);
+
+      // Validate extracted email
+      if (!profile.email || !isValidEmail(profile.email)) {
+        return reply.code(400).send({
+          error: 'Could not extract a valid email address from resume. Please ensure your resume contains a valid email.'
+        });
+      }
 
       // Save or update profile
       const existingProfile = await UserProfile.findOne({ email: profile.email });
@@ -76,6 +106,10 @@ export default async function resumeRoutes(fastify: FastifyInstance) {
       } else {
         savedProfile = await UserProfile.create(profile);
       }
+
+      // Invalidate all cached match scores for this user
+      // Since the profile has changed, all previous match calculations are outdated
+      await JobMatchCache.deleteMany({ email: profile.email });
 
       // Deactivate all previous resume history entries for this email
       await ResumeHistory.updateMany(
@@ -99,6 +133,15 @@ export default async function resumeRoutes(fastify: FastifyInstance) {
       });
     } catch (error: any) {
       console.error('Resume upload error:', error);
+
+      // Handle OpenAI-specific errors with appropriate status codes
+      if (error instanceof OpenAIError) {
+        return reply.code(error.statusCode).send({
+          error: error.message,
+          code: error.code
+        });
+      }
+
       return reply.code(500).send({
         error: 'Failed to process resume',
         message: error.message
@@ -238,6 +281,9 @@ export default async function resumeRoutes(fastify: FastifyInstance) {
         historyEntry.profileSnapshot,
         { new: true, upsert: true }
       );
+
+      // Invalidate all cached match scores since the profile has changed
+      await JobMatchCache.deleteMany({ email: historyEntry.email });
 
       return reply.send({
         success: true,

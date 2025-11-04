@@ -2,8 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
-import { getJobMatch, applyToJob } from '@/lib/api';
+import { getJobMatch, applyToJob, APIError } from '@/lib/api';
 import { JobMatchResponse } from '@/types';
+import { isValidCoverLetterLength } from '@/utils/validation';
+import Spinner from '@/components/Spinner';
 
 export default function JobDetailPage() {
   const router = useRouter();
@@ -12,8 +14,10 @@ export default function JobDetailPage() {
 
   const [data, setData] = useState<JobMatchResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadingMessage, setLoadingMessage] = useState<string>('');
+  const [error, setError] = useState<APIError | null>(null);
   const [coverLetter, setCoverLetter] = useState('');
+  const [coverLetterError, setCoverLetterError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
 
@@ -24,6 +28,7 @@ export default function JobDetailPage() {
   const fetchJobMatch = async () => {
     try {
       setLoading(true);
+      setError(null);
       const email = localStorage.getItem('userEmail');
 
       if (!email) {
@@ -31,20 +36,39 @@ export default function JobDetailPage() {
         return;
       }
 
+      // Two-stage loading messages
+      setLoadingMessage('Analyzing job match...');
+
+      setTimeout(() => {
+        if (loading) setLoadingMessage('Generating personalized cover letter...');
+      }, 2000);
+
       const matchData = await getJobMatch(jobId, email);
       setData(matchData);
       setCoverLetter(matchData.coverLetter);
     } catch (err: any) {
-      setError('Failed to load job details');
+      setError(err as APIError);
       console.error('Fetch job match error:', err);
     } finally {
       setLoading(false);
+      setLoadingMessage('');
     }
   };
 
   const handleApply = async () => {
     try {
       setApplying(true);
+      setCoverLetterError(null);
+      setError(null);
+
+      // Validate cover letter length
+      const validation = isValidCoverLetterLength(coverLetter);
+      if (!validation.isValid) {
+        setCoverLetterError(validation.message!);
+        setApplying(false);
+        return;
+      }
+
       const email = localStorage.getItem('userEmail');
 
       if (!email) {
@@ -55,7 +79,7 @@ export default function JobDetailPage() {
       await applyToJob(jobId, email, coverLetter);
       setApplied(true);
     } catch (err: any) {
-      setError('Failed to submit application');
+      setError(err as APIError);
       console.error('Apply error:', err);
     } finally {
       setApplying(false);
@@ -72,24 +96,68 @@ export default function JobDetailPage() {
     return (
       <div className="container">
         <div className="flex items-center justify-center py-12">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
-          <span className="ml-3 text-gray-600">Analyzing job match...</span>
+          <Spinner size="lg" message={loadingMessage || 'Loading...'} />
         </div>
       </div>
     );
   }
 
-  if (error || !data) {
+  if (error || (!data && !loading)) {
     return (
       <div className="container">
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-          <p className="text-red-700">{error || 'Job not found'}</p>
+        <div className="max-w-2xl mx-auto">
           <button
             onClick={() => router.push('/jobs')}
-            className="mt-4 text-primary-600 hover:text-primary-700"
+            className="text-primary-600 hover:text-primary-700 mb-6 flex items-center"
           >
+            <svg
+              className="w-5 h-5 mr-1"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M15 19l-7-7 7-7"
+              />
+            </svg>
             Back to Jobs
           </button>
+
+          <div className="bg-red-50 border border-red-200 rounded-lg p-6">
+            <div className="flex items-start justify-between">
+              <div className="flex-1">
+                <p className="text-red-700 font-medium mb-2">
+                  {error?.message || 'Job not found'}
+                </p>
+                {error?.type === 'NETWORK_ERROR' && (
+                  <p className="text-red-600 text-sm">
+                    Please check your connection and try again.
+                  </p>
+                )}
+                {error?.type === 'NOT_FOUND' && (
+                  <p className="text-red-600 text-sm">
+                    This job may have been removed or the link is invalid.
+                  </p>
+                )}
+                {error?.type === 'RATE_LIMIT' && (
+                  <p className="text-red-600 text-sm">
+                    Too many requests. Please wait a moment before trying again.
+                  </p>
+                )}
+              </div>
+              {error && (
+                <button
+                  onClick={fetchJobMatch}
+                  className="ml-4 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition-colors"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -268,12 +336,53 @@ export default function JobDetailPage() {
             AI-generated cover letter. Feel free to edit before submitting.
           </p>
 
-          <textarea
-            value={coverLetter}
-            onChange={(e) => setCoverLetter(e.target.value)}
-            className="w-full h-80 p-4 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent resize-none"
-            placeholder="Your cover letter..."
-          />
+          <div className="relative">
+            <textarea
+              value={coverLetter}
+              onChange={(e) => {
+                setCoverLetter(e.target.value);
+                setCoverLetterError(null);
+              }}
+              className={`w-full h-80 p-4 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent resize-none ${
+                coverLetterError ? 'border-red-300' : 'border-gray-300'
+              }`}
+              placeholder="Your cover letter..."
+            />
+            <div className="absolute bottom-2 right-2 text-xs text-gray-500 bg-white px-2 py-1 rounded">
+              {coverLetter.trim().length} / 2000 characters
+              {coverLetter.trim().length < 100 && (
+                <span className="text-yellow-600"> (min 100)</span>
+              )}
+            </div>
+          </div>
+
+          {coverLetterError && (
+            <div className="mt-2 p-3 bg-red-50 border border-red-200 rounded">
+              <p className="text-red-700 text-sm">{coverLetterError}</p>
+            </div>
+          )}
+
+          {error && !loading && (
+            <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg">
+              <div className="flex items-start justify-between">
+                <div className="flex-1">
+                  <p className="text-red-700 font-medium mb-1">{error.message}</p>
+                  {error.type === 'NETWORK_ERROR' && (
+                    <p className="text-red-600 text-sm">Please check your connection and try again.</p>
+                  )}
+                  {error.type === 'VALIDATION_ERROR' && (
+                    <p className="text-red-600 text-sm">Please check your cover letter and try again.</p>
+                  )}
+                </div>
+                <button
+                  onClick={() => setError(null)}
+                  className="ml-4 text-red-600 hover:text-red-700 text-sm"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="mt-6 flex gap-4">
             {!applied ? (
@@ -286,9 +395,10 @@ export default function JobDetailPage() {
                   {applying ? 'Submitting...' : 'Submit Application'}
                 </button>
                 <button
-                  onClick={() =>
-                    setCoverLetter(data.coverLetter)
-                  }
+                  onClick={() => {
+                    setCoverLetter(data.coverLetter);
+                    setCoverLetterError(null);
+                  }}
                   className="px-6 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
                 >
                   Reset

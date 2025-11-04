@@ -2,14 +2,17 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { uploadResume, getResumeHistory, activateResume } from '@/lib/api';
+import { uploadResume, getResumeHistory, activateResume, APIError } from '@/lib/api';
 import { UserProfile, ResumeHistory } from '@/types';
+import { isValidFileSize, isValidFileExtension } from '@/utils/validation';
+import Spinner from '@/components/Spinner';
 
 export default function Home() {
   const router = useRouter();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadingMessage, setLoadingMessage] = useState<string>('');
+  const [error, setError] = useState<APIError | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [resumeHistory, setResumeHistory] = useState<ResumeHistory[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -41,6 +44,38 @@ export default function Home() {
       setLoading(true);
       setError(null);
 
+      // Frontend validation
+      const sizeValidation = isValidFileSize(file.size);
+      if (!sizeValidation.isValid) {
+        setError({
+          message: sizeValidation.message!,
+          type: 'VALIDATION_ERROR'
+        });
+        setLoading(false);
+        return;
+      }
+
+      const extensionValidation = isValidFileExtension(file.name);
+      if (!extensionValidation.isValid) {
+        setError({
+          message: extensionValidation.message!,
+          type: 'VALIDATION_ERROR'
+        });
+        setLoading(false);
+        return;
+      }
+
+      // Multi-stage loading messages
+      setLoadingMessage('Uploading resume...');
+
+      setTimeout(() => {
+        if (loading) setLoadingMessage('Extracting text from file...');
+      }, 1000);
+
+      setTimeout(() => {
+        if (loading) setLoadingMessage('Analyzing with AI...');
+      }, 3000);
+
       const uploadedProfile = await uploadResume(file);
       setProfile(uploadedProfile);
 
@@ -52,10 +87,11 @@ export default function Home() {
         await loadResumeHistory(uploadedProfile.email);
       }
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to upload resume');
+      setError(err as APIError);
       console.error('Upload error:', err);
     } finally {
       setLoading(false);
+      setLoadingMessage('');
     }
   };
 
@@ -121,6 +157,29 @@ export default function Home() {
           <p className="text-xl text-gray-600">
             Upload your resume and let AI help you find your dream job
           </p>
+          {userEmail && !profile && (
+            <div className="mt-4">
+              <button
+                onClick={() => router.push('/profile')}
+                className="inline-flex items-center gap-2 text-primary-600 hover:text-primary-700 font-medium"
+              >
+                <svg
+                  className="w-5 h-5"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+                  />
+                </svg>
+                View My Profile
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Resume History Section */}
@@ -285,14 +344,29 @@ export default function Home() {
 
             {error && (
               <div className="mt-4 p-4 bg-red-50 border border-red-200 rounded-lg">
-                <p className="text-red-700">{error}</p>
+                <div className="flex items-start justify-between">
+                  <div className="flex-1">
+                    <p className="text-red-700 font-medium mb-1">{error.message}</p>
+                    {error.type === 'NETWORK_ERROR' && (
+                      <p className="text-red-600 text-sm">Please check your connection and try again.</p>
+                    )}
+                    {error.type === 'RATE_LIMIT' && (
+                      <p className="text-red-600 text-sm">You've made too many requests. Please wait a moment before trying again.</p>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => setError(null)}
+                    className="ml-4 px-3 py-1 bg-red-600 text-white text-sm rounded hover:bg-red-700 transition-colors"
+                  >
+                    Retry
+                  </button>
+                </div>
               </div>
             )}
 
             {loading && (
-              <div className="mt-6 flex items-center justify-center">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-                <span className="ml-3 text-gray-600">Analyzing your resume with AI...</span>
+              <div className="mt-6">
+                <Spinner size="md" message={loadingMessage || 'Processing...'} />
               </div>
             )}
           </div>
@@ -370,11 +444,17 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Next Button */}
-            <div className="mt-8 pt-6 border-t">
+            {/* Action Buttons */}
+            <div className="mt-8 pt-6 border-t flex gap-4">
+              <button
+                onClick={() => router.push('/profile')}
+                className="flex-1 bg-gray-200 text-gray-700 py-3 px-6 rounded-lg font-semibold hover:bg-gray-300 transition-colors"
+              >
+                View Full Profile
+              </button>
               <button
                 onClick={navigateToJobs}
-                className="w-full bg-primary-600 text-white py-3 px-6 rounded-lg font-semibold hover:bg-primary-700 transition-colors"
+                className="flex-1 bg-primary-600 text-white py-3 px-6 rounded-lg font-semibold hover:bg-primary-700 transition-colors"
               >
                 Find Matching Jobs
               </button>

@@ -2,14 +2,15 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { getJobs } from '@/lib/api';
+import { getJobs, APIError } from '@/lib/api';
 import { Job } from '@/types';
+import SkeletonCard from '@/components/SkeletonCard';
 
 export default function JobsPage() {
   const router = useRouter();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<APIError | null>(null);
   const [filter, setFilter] = useState<string>('all');
 
   useEffect(() => {
@@ -19,11 +20,12 @@ export default function JobsPage() {
   const fetchJobs = async () => {
     try {
       setLoading(true);
+      setError(null);
       const email = localStorage.getItem('userEmail');
       const fetchedJobs = await getJobs(email || undefined);
       setJobs(fetchedJobs);
     } catch (err: any) {
-      setError('Failed to load jobs');
+      setError(err as APIError);
       console.error('Fetch jobs error:', err);
     } finally {
       setLoading(false);
@@ -50,7 +52,7 @@ export default function JobsPage() {
         {/* Header */}
         <div className="mb-8">
           <button
-            onClick={() => router.push('/')}
+            onClick={() => router.push('/profile')}
             className="text-primary-600 hover:text-primary-700 mb-4 flex items-center"
           >
             <svg
@@ -97,18 +99,35 @@ export default function JobsPage() {
           </div>
         </div>
 
-        {/* Loading State */}
+        {/* Loading State with Skeleton Cards */}
         {loading && (
-          <div className="flex items-center justify-center py-12">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
-            <span className="ml-3 text-gray-600">Loading jobs...</span>
+          <div className="grid gap-6 md:grid-cols-2">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <SkeletonCard key={i} />
+            ))}
           </div>
         )}
 
         {/* Error State */}
-        {error && (
+        {error && !loading && (
           <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
-            <p className="text-red-700">{error}</p>
+            <div className="flex items-start justify-between">
+              <div className="flex-1">
+                <p className="text-red-700 font-medium mb-1">{error.message}</p>
+                {error.type === 'NETWORK_ERROR' && (
+                  <p className="text-red-600 text-sm">Please check your connection.</p>
+                )}
+                {error.type === 'RATE_LIMIT' && (
+                  <p className="text-red-600 text-sm">You've made too many requests. Please wait before trying again.</p>
+                )}
+              </div>
+              <button
+                onClick={fetchJobs}
+                className="ml-4 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition-colors"
+              >
+                Retry
+              </button>
+            </div>
           </div>
         )}
 
